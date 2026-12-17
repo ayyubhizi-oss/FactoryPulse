@@ -16,7 +16,7 @@ HOST = os.environ.get("DATABRICKS_HOST", "").strip()
 KAFKA_BOOTSTRAP = os.environ.get("FACTORYPULSE_KAFKA_BOOTSTRAP", "").strip()
 KAFKA_USERNAME = os.environ.get("FACTORYPULSE_KAFKA_USERNAME", "").strip()
 ASSETS = "/Volumes/workspace/fp_integration_setup/assets"
-WHEEL = f"{ASSETS}/factorypulse-0.1.3-py3-none-any.whl"
+WHEEL = f"{ASSETS}/factorypulse-1.0.0-py3-none-any.whl"
 FIXTURE = f"{ASSETS}/events.jsonl"
 
 
@@ -115,15 +115,13 @@ def main() -> None:
         env,
     )
 
-    pythonpath = env["PYTHONPATH"]
-    env["PYTHONPATH"] = pythonpath
     subprocess.run(
         [sys.executable, "-m", "build", "--no-isolation", "--wheel"],
         cwd=ROOT,
         env=env,
         check=True,
     )
-    wheel_file = ROOT / "dist" / "factorypulse-0.1.3-py3-none-any.whl"
+    wheel_file = ROOT / "dist" / "factorypulse-1.0.0-py3-none-any.whl"
     run_cli(
         [
             "fs",

@@ -1,10 +1,21 @@
 # Databricks notebook source
-"""Run in an isolated schema; leaves test tables for inspection."""
+dbutils.widgets.text("wheel_path", "")
+wheel_path = dbutils.widgets.get("wheel_path")
+if not wheel_path.startswith("/Volumes/") or not wheel_path.endswith(".whl"):
+    raise ValueError("Provide the wheel path")
+
+# COMMAND ----------
+
+# MAGIC %pip install $wheel_path
+
+# COMMAND ----------
 
 import json
 from uuid import uuid4
 
 from factorypulse.pipeline import (
+    cdc_stream,
+    monitor,
     bronze_batch,
     gold_batch,
     identifiers,
@@ -108,4 +119,37 @@ event_batch = spark.createDataFrame([(line,), (line,)], "raw_value STRING")
 merge_event_batch(event_batch, 1, namespace)
 merge_event_batch(event_batch, 2, namespace)
 assert spark.table(f"{namespace}.silver_stream_events").count() == 1
-print("FactoryPulse integration assertions passed")
+
+
+# A replay with a lost checkpoint after a committed MERGE must not duplicate history.
+def kafka_change(op, n):
+    payload = json.loads(change(op, n))["payload"]
+    payload["source"].update(
+        name="factorypulse",
+        db="FactoryPulse",
+        schema="dbo",
+        table="ProductionOrders",
+        snapshot="true" if op == "r" else "false",
+    )
+    return ('{"OrderID":9}', json.dumps(payload), "factorypulse.FactoryPulse.dbo.ProductionOrders")
+
+
+rows = [kafka_change("r", 0), kafka_change("u", 2), kafka_change("d", 3), kafka_change("c", 4)]
+
+
+def append_changes(records):
+    spark.createDataFrame(records, "raw_key STRING,raw_value STRING,topic STRING").write.format(
+        "delta"
+    ).mode("append").saveAsTable(f"{namespace}.bronze_kafka")
+
+
+checkpoint = wheel_path.rsplit("/", 1)[0] + "/checkpoints/verify-" + uuid4().hex
+append_changes(rows)
+for suffix in ("/initial", "/rebuilt"):
+    monitor(cdc_stream(spark, namespace, checkpoint + suffix, available_now=True))
+    assert spark.table(f"{namespace}.silver_order_history").count() == 4
+append_changes([kafka_change("d", 5), kafka_change("u", 2)])
+monitor(cdc_stream(spark, namespace, checkpoint + "/rebuilt", available_now=True))
+assert spark.table(f"{namespace}.silver_orders_cdc").first().deleted
+assert spark.table(f"{namespace}.silver_order_history").count() == 5
+dbutils.notebook.exit(json.dumps(dict(cdc_versions=5, deleted=True, checkpoint_rebuilt=True)))

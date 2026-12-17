@@ -4,14 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "factorypulse"
-version = "0.1.3"
+version = "1.0.0"
 description = "Educational manufacturing data engineering platform"
 requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
 kafka = ["kafka-python-ng>=2.2,<3"]
-dev = ["duckdb>=1.4,<2", "pytest>=8,<9", "ruff>=0.9,<1", "build>=1,<2", "kafka-python-ng>=2.2,<3"]
+dashboard = ["streamlit>=1.52,<2","plotly>=6,<7","pandas>=2.2,<3"]
+dev = ["duckdb>=1.4,<2", "pytest>=8,<10", "ruff>=0.9,<1", "build>=1,<2", "kafka-python-ng>=2.2,<3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

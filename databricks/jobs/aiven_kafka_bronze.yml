@@ -10,15 +10,18 @@ resources:
             base_parameters:
               catalog: workspace
               schema: factorypulse_aiven_test
-              wheel_path: /Volumes/workspace/fp_integration_setup/assets/factorypulse-0.1.3-py3-none-any.whl
+              wheel_path: ${var.wheel_path}
               bootstrap: ${var.kafka_bootstrap}
               topic: factory.events
               topic_pattern: ^factory[.]events$
-              checkpoint: /Volumes/workspace/fp_integration_setup/assets/checkpoints/factorypulse-aiven-kafka-bronze
+              checkpoint: ${var.test_checkpoint}
               secret_scope: factorypulse-kafka
               private_ca: "true"
               available_now: "true"
               protocol: SASL_SSL
               mechanism: SCRAM-SHA-512
-              fixture_count: "5"
+              fixture_count: "20"
           max_retries: 0
+variables:
+  test_checkpoint:
+    default: /Volumes/workspace/fp_integration_setup/assets/checkpoints/factorypulse-release

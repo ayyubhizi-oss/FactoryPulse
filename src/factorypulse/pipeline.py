@@ -6,7 +6,7 @@ import json
 import logging
 
 from factorypulse.cdc import ledger_row, ledger_sql, parse_change
-from factorypulse.events import validate_event
+from factorypulse.events import normalize_event
 
 
 def identifiers(catalog: str, schema: str) -> str:
@@ -24,7 +24,9 @@ def bronze_batch(spark, input_path: str, namespace: str):
 
     rows = (
         spark.read.text(input_path)
-        .select(F.col("value").alias("raw_value"), F.lit(input_path).alias("source_file"))
+        .select(
+            F.col("value").alias("raw_value"), F.col("_metadata.file_path").alias("source_file")
+        )
         .withColumn("record_id", F.sha2(F.concat_ws("|", "source_file", "raw_value"), 256))
         .withColumn("ingested_at", F.current_timestamp())
     )
@@ -90,6 +92,7 @@ def silver_batch(spark, namespace: str):
     schema = T.StructType(
         [
             T.StructField("error", T.StringType()),
+            T.StructField("canonical", T.StringType()),
             T.StructField("event_id", T.StringType()),
             T.StructField("event_type", T.StringType()),
             T.StructField("event_timestamp", T.StringType()),
@@ -100,25 +103,23 @@ def silver_batch(spark, namespace: str):
     @F.udf(schema)
     def parse(raw):
         try:
-            event = json.loads(raw)
-            if not isinstance(event, dict):
-                raise ValueError("event must be an object")
-            errors = validate_event(event)
+            event = normalize_event(json.loads(raw))
             return (
-                "; ".join(errors) or None,
-                event.get("event_id"),
-                event.get("event_type"),
-                event.get("event_timestamp"),
-                json.dumps(event.get("payload")),
+                None,
+                json.dumps(event, sort_keys=True, separators=(",", ":")),
+                event["event_id"],
+                event["event_type"],
+                event["event_timestamp"],
+                json.dumps(event["payload"], sort_keys=True, separators=(",", ":")),
             )
         except (ValueError, TypeError) as exc:
-            return (str(exc), None, None, None, None)
+            return (str(exc), None, None, None, None, None)
 
     parsed = spark.table(f"{namespace}.bronze_raw").withColumn("parsed", parse("raw_value"))
     conflicts = (
         parsed.filter("parsed.error IS NULL")
         .groupBy("parsed.event_id")
-        .agg(F.countDistinct("raw_value").alias("variants"))
+        .agg(F.countDistinct("parsed.canonical").alias("variants"))
         .filter("variants > 1")
         .select(F.col("event_id").alias("conflict_id"))
     )
@@ -137,7 +138,7 @@ def silver_batch(spark, namespace: str):
     valid = (
         parsed.filter("parsed.error IS NULL AND conflict_id IS NULL")
         .select("parsed.*")
-        .drop("error")
+        .drop("error", "canonical")
         .dropDuplicates(["event_id"])
         .withColumn("event_timestamp", F.to_timestamp("event_timestamp"))
     )
@@ -408,12 +409,7 @@ def merge_event_batch(batch, batch_id: int, namespace: str):
     @F.udf(schema)
     def decode(raw):
         try:
-            event = json.loads(raw)
-            if not isinstance(event, dict):
-                raise ValueError("event must be an object")
-            errors = validate_event(event)
-            if errors:
-                raise ValueError("; ".join(errors))
+            event = normalize_event(json.loads(raw))
             return (
                 event["event_id"],
                 event["event_type"],
@@ -474,16 +470,14 @@ def process_event_batch(batch, batch_id, namespace, refresh_gold=False):
 
 
 def event_stream(
-    spark, namespace: str, checkpoint: str, *, refresh_gold=False, available_now=False
+    spark, namespace: str, checkpoint: str, *, refresh_gold=False, available_now=False, run_key=None
 ):
-    writer = (
-        spark.readStream.table(f"{namespace}.bronze_kafka")
-        .filter("topic = 'factory.events'")
-        .writeStream.foreachBatch(
-            lambda batch, batch_id: process_event_batch(batch, batch_id, namespace, refresh_gold)
-        )
-        .option("checkpointLocation", checkpoint)
-    )
+    events = spark.readStream.table(f"{namespace}.bronze_kafka").filter("topic = 'factory.events'")
+    if run_key is not None:
+        events = events.filter(events.raw_key == run_key)
+    writer = events.writeStream.foreachBatch(
+        lambda batch, batch_id: process_event_batch(batch, batch_id, namespace, refresh_gold)
+    ).option("checkpointLocation", checkpoint)
     return configure_stream_trigger(writer, available_now).start()
 
 
@@ -492,8 +486,11 @@ def monitor(query):
     logger = logging.getLogger("factorypulse.stream")
     logger.setLevel(logging.INFO)
     previous = None
-    while not query.awaitTermination(30):
+    while True:
+        finished = query.awaitTermination(30)
         progress = query.lastProgress
+        if not progress and finished:
+            return
         if not progress:
             logger.info("Waiting for the first streaming batch")
             continue
@@ -507,3 +504,5 @@ def monitor(query):
                 progress.get("durationMs", {}).get("triggerExecution"),
             )
             previous = batch_id
+        if finished:
+            return

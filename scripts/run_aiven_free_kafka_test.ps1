@@ -13,8 +13,8 @@ $hostUrl = $env:DATABRICKS_HOST
 $kafkaBootstrap = $env:FACTORYPULSE_KAFKA_BOOTSTRAP
 $kafkaUsername = $env:FACTORYPULSE_KAFKA_USERNAME
 $assetRoot = '/Volumes/workspace/fp_integration_setup/assets'
-$wheelLocal = Join-Path $workspaceRoot 'dist\factorypulse-0.1.3-py3-none-any.whl'
-$wheelVolume = "$assetRoot/factorypulse-0.1.3-py3-none-any.whl"
+$wheelLocal = Join-Path $workspaceRoot 'dist\factorypulse-1.0.0-py3-none-any.whl'
+$wheelVolume = "$assetRoot/factorypulse-1.0.0-py3-none-any.whl"
 $fixtureVolume = "$assetRoot/events.jsonl"
 
 if (-not (Test-Path -LiteralPath $dbxExe)) { throw "Databricks CLI not found at $dbxExe" }
@@ -72,7 +72,7 @@ try {
     Invoke-Dbx bundle validate --target free --profile $profileName @bundleVariables
     Invoke-Dbx bundle deploy --target free --select jobs.aiven_kafka_bronze --profile $profileName @bundleVariables
 
-    Write-Host 'Running the Kafka-to-Bronze integration job. It publishes and consumes five synthetic events using the topic-scoped Databricks secret...'
+    Write-Host 'Running the Kafka-to-Bronze integration job. It publishes and consumes twenty synthetic events using the topic-scoped Databricks secret...'
     $runArguments = @('bundle', 'run', '--target', 'free', '--profile', $profileName) + $bundleVariables + @('aiven_kafka_bronze')
     Invoke-Dbx @runArguments
 } finally {

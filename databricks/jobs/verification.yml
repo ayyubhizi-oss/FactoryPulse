@@ -1,0 +1,13 @@
+resources:
+  jobs:
+    verify_delta:
+      name: factorypulse-verify-delta
+      max_concurrent_runs: 1
+      tasks:
+        - task_key: verify_delta
+          notebook_task:
+            notebook_path: ../verify_integration.py
+            base_parameters:
+              catalog: ${var.catalog}
+              input_path: ${var.input_path}
+              wheel_path: ${var.wheel_path}

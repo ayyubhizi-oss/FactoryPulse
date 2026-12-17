@@ -47,6 +47,8 @@ def parse_change(envelope: dict) -> dict:
     order_id = image["OrderID"]
     if type(order_id) is not int or not 0 < order_id <= 2147483647:
         raise ValueError("OrderID must be a positive integer")
+    if op == "d" and payload.get("after") is not None:
+        raise ValueError("delete must have no after image")
     if op == "r":
         version = (0, "", "", 0)
     else:
@@ -88,6 +90,8 @@ def ledger_row(raw: str, raw_key: str | None = None, *, kafka=False):
         source = payload.get("source", {})
         if not {"db", "schema", "table", "name"}.issubset(source):
             raise ValueError("incomplete source identity")
+        if change["op"] == "r" and "snapshot" not in source:
+            raise ValueError("missing snapshot flag")
         key = json.loads(raw_key) if raw_key else None
         if isinstance(key, dict):
             key = key.get("payload", key)
