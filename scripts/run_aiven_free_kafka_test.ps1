@@ -12,7 +12,7 @@ $profileName = if ($env:DATABRICKS_PROFILE) { $env:DATABRICKS_PROFILE } else { '
 $hostUrl = $env:DATABRICKS_HOST
 $kafkaBootstrap = $env:FACTORYPULSE_KAFKA_BOOTSTRAP
 $kafkaUsername = $env:FACTORYPULSE_KAFKA_USERNAME
-$assetRoot = '/Volumes/workspace/fp_integration_setup/assets'
+$assetRoot = if ($env:FACTORYPULSE_VOLUME) { $env:FACTORYPULSE_VOLUME.TrimEnd('/') } else { '/Volumes/workspace/fp_integration_setup/assets' }
 $wheelLocal = Join-Path $workspaceRoot 'dist\factorypulse-1.0.0-py3-none-any.whl'
 $wheelVolume = "$assetRoot/factorypulse-1.0.0-py3-none-any.whl"
 $fixtureVolume = "$assetRoot/events.jsonl"
@@ -59,7 +59,7 @@ Invoke-Dbx secrets put-secret factorypulse-kafka kafka-password --profile $profi
 Write-Host 'Building the FactoryPulse wheel...'
 Push-Location $workspaceRoot
 try {
-    & $pythonPath -m build --no-isolation --wheel
+    & $pythonPath -m build --wheel
     if ($LASTEXITCODE -ne 0) { throw 'Wheel build failed.' }
 
     Write-Host 'Uploading the wheel and validating the Free Edition bundle...'
@@ -67,7 +67,8 @@ try {
     $bundleVariables = @(
         '--var', "wheel_path=$wheelVolume",
         '--var', "input_path=$fixtureVolume",
-        '--var', "kafka_bootstrap=$kafkaBootstrap"
+        '--var', "kafka_bootstrap=$kafkaBootstrap",
+        '--var', "test_checkpoint=$assetRoot/checkpoints/factorypulse-release"
     )
     Invoke-Dbx bundle validate --target free --profile $profileName @bundleVariables
     Invoke-Dbx bundle deploy --target free --select jobs.aiven_kafka_bronze --profile $profileName @bundleVariables

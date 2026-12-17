@@ -26,3 +26,24 @@ def test_overflow(field):
 def test_delete_with_after():
     with pytest.raises(ValueError, match="delete"):
         ledger_row(json.dumps(dict(op="d", before={"OrderID": 1}, after={"OrderID": 1})))
+
+
+@pytest.mark.parametrize("value", ["2024-01-01", "0001-01-01T00:00:00+12:00", None, False])
+def test_bad_dates(value):
+    with pytest.raises(ValueError):
+        serialize(dict(next(generate_events(1)), event_timestamp=value))
+
+
+def test_cdc_snapshot_identity_required():
+    row = {
+        "op": "r",
+        "after": {"OrderID": 8},
+        "source": {
+            "db": "FactoryPulse",
+            "schema": "dbo",
+            "table": "ProductionOrders",
+            "name": "factorypulse",
+        },
+    }
+    with pytest.raises(ValueError, match="snapshot"):
+        ledger_row(json.dumps(row), '{"OrderID":8}', kafka=True)

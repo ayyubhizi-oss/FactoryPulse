@@ -20,14 +20,23 @@ pytestmark = [
 def test_sqlserver_cdc_to_kafka():
     kafka = pytest.importorskip("kafka")
     password = os.environ["SA_PASSWORD"]
-    with urlopen("http://localhost:8083/connectors/factorypulse-sqlserver/status", timeout=10) as r:
-        status = json.load(r)
-    assert status["connector"]["state"] == "RUNNING"
-    assert status["tasks"] and all(task["state"] == "RUNNING" for task in status["tasks"])
+    deadline = time.monotonic() + 120
+    while True:
+        with urlopen(
+            "http://127.0.0.1:8083/connectors/factorypulse-sqlserver/status", timeout=30
+        ) as r:
+            status = json.load(r)
+        states = [task["state"] for task in status["tasks"]]
+        if status["connector"]["state"] == "RUNNING" and states and set(states) == {"RUNNING"}:
+            break
+        if time.monotonic() > deadline:
+            pytest.fail("Connector not ready: " + str(states))
+        time.sleep(3)
 
     consumer = kafka.KafkaConsumer(
         "factorypulse.FactoryPulse.dbo.ProductionOrders",
         bootstrap_servers=os.getenv("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:9092"),
+        api_version_auto_timeout_ms=30000,
         auto_offset_reset="earliest",
         enable_auto_commit=False,
         consumer_timeout_ms=1000,
@@ -49,7 +58,7 @@ def test_sqlserver_cdc_to_kafka():
             text=True,
         )
         found = set()
-        deadline = time.monotonic() + 90
+        deadline = time.monotonic() + 150
         expected = {"r", "c", "u", "d", "tombstone"}
         while time.monotonic() < deadline and not expected.issubset(found):
             for record in consumer:
@@ -83,3 +92,30 @@ def test_sqlserver_foreign_key_enforced():
     )
     assert result.returncode != 0
     assert "FOREIGN KEY" in (result.stdout + result.stderr).upper()
+
+
+def test_connector_reader():
+    with urlopen(
+        "http://localhost:8083/connectors/factorypulse-sqlserver/config", timeout=10
+    ) as response:
+        config = json.load(response)
+    if config["database.user"] != "fp_cdc_reader":
+        pytest.fail("Wrong connector identity")
+    result = subprocess.run(
+        [
+            "sqlcmd",
+            "-S",
+            "tcp:127.0.0.1,1433",
+            "-U",
+            "fp_cdc_reader",
+            "-C",
+            "-b",
+            "-d",
+            "FactoryPulse",
+            "-Q",
+            "SELECT TOP 1 OrderID FROM dbo.ProductionOrders; IF ISNULL(HAS_PERMS_BY_NAME('dbo.ProductionOrders','OBJECT','UPDATE'),1)<>0 OR HAS_PERMS_BY_NAME('dbo.ProductionOrders','OBJECT','DELETE')<>0 OR HAS_PERMS_BY_NAME('dbo.ProductionOrders','OBJECT','INSERT')<>0 OR IS_SRVROLEMEMBER('sysadmin')<>0 THROW 51000,'Excess grants',1;",
+        ],
+        env=dict(os.environ, SQLCMDPASSWORD=config["database.password"]),
+        capture_output=True,
+    )
+    assert result.returncode == 0

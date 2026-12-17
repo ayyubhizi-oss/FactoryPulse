@@ -15,7 +15,9 @@ PROFILE = os.environ.get("DATABRICKS_PROFILE", "FACTORYPULSE")
 HOST = os.environ.get("DATABRICKS_HOST", "").strip()
 KAFKA_BOOTSTRAP = os.environ.get("FACTORYPULSE_KAFKA_BOOTSTRAP", "").strip()
 KAFKA_USERNAME = os.environ.get("FACTORYPULSE_KAFKA_USERNAME", "").strip()
-ASSETS = "/Volumes/workspace/fp_integration_setup/assets"
+ASSETS = os.environ.get(
+    "FACTORYPULSE_VOLUME", "/Volumes/workspace/fp_integration_setup/assets"
+).rstrip("/")
 WHEEL = f"{ASSETS}/factorypulse-1.0.0-py3-none-any.whl"
 FIXTURE = f"{ASSETS}/events.jsonl"
 
@@ -116,7 +118,7 @@ def main() -> None:
     )
 
     subprocess.run(
-        [sys.executable, "-m", "build", "--no-isolation", "--wheel"],
+        [sys.executable, "-m", "build", "--wheel"],
         cwd=ROOT,
         env=env,
         check=True,
@@ -142,6 +144,8 @@ def main() -> None:
         f"input_path={FIXTURE}",
         "--var",
         f"kafka_bootstrap={KAFKA_BOOTSTRAP}",
+        "--var",
+        f"test_checkpoint={ASSETS}/checkpoints/factorypulse-release",
     ]
     run_cli(["bundle", "validate", "--target", "free", "--profile", PROFILE, *variables], env)
     run_cli(
