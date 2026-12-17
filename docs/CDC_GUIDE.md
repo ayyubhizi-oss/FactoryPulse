@@ -21,3 +21,15 @@ The writer compares the operation and canonical before and resulting images. It 
 5. On conflict, inspect the failed batch in Bronze by Kafka topic, partition, offset and key. Preserve evidence and resolve the conflicting source data before replaying a corrected copy into an isolated schema. Restarting unchanged will fail again.
 
 See the [Debezium SQL Server source metadata reference](https://debezium.io/documentation/reference/stable/connectors/sqlserver.html).
+## Change lifecycle
+
+```mermaid
+flowchart LR
+  A[Initial snapshot] --> B[Order history]
+  C[Create or update] --> B
+  D[Delete envelope] --> B
+  B --> E[Latest source version per order]
+  E --> F[Active orders]
+  E --> G[Retained delete markers]
+  H[Conflicting version] --> I[Fail batch and preserve checkpoint]
+```

@@ -1,16 +1,39 @@
-# FactoryPulse
+![FactoryPulse](docs/factorypulse.svg)
 
-FactoryPulse is a manufacturing data engineering demo that moves production events and SQL Server change data into Delta tables, then derives operational metrics. It combines a local SQL Server, Debezium and Kafka stack with Python event generation and Databricks batch and streaming pipelines.
+# FactoryPulse · Manufacturing analytics
 
-## Verified capabilities
+How many units did each shift finish? Which machines stopped, and for how long? Did a replayed order update change yesterday's figures? FactoryPulse connects shop-floor events and SQL Server change data to Delta tables and a seven-page Streamlit dashboard.
 
-| Area | Result |
+[Quick start](#quick-start) · [Data model](docs/DATA_MODEL.md) · [Operations](docs/OPERATIONS.md) · [Testing](docs/TESTING.md) · [Release history](CHANGELOG.md)
+
+![Offline production overview with daily output, machine totals and shift breakdown](docs/dashboard.png)
+
+## Reference results
+
+| Batch and live Kafka checks | Result |
+| --- | ---: |
+| Events in the reference cycle | 20 |
+| Units completed | 44 |
+| Quality checks | 4 |
+| Failed checks | 1 |
+| Failure rate | 25% |
+
+The six-task batch workflow passed on Databricks Free Edition. A separate Aiven Free test verified the exact 20 new payloads, distinct Silver IDs, Gold totals and a restart with the same checkpoints. These tests use synthetic events. The local SQL Server connector runs separately from Aiven.
+
+## Pipeline verification
+
+| Path | Evidence |
 | --- | --- |
-| Python unit and regression suite | Latest recorded run: 23 passed, 2 skipped |
-| Batch and Delta workflow | Six dependent tasks passed on Databricks Free Edition serverless compute |
-| Live Kafka ingestion | Aiven Free Kafka to Databricks Bronze succeeded with SASL_SSL, SCRAM-SHA-512, a private CA and an `AvailableNow` trigger; five synthetic events were published and at least five matching Bronze rows were asserted |
-| Paid Azure resources | Not used for the verification above |
-| Production readiness | Deployment, long-running recovery and operational controls still require environment-specific validation |
+| Local SQL Server → Debezium → Kafka | Initial snapshot, insert, update, delete and tombstone verified |
+| Databricks batch | All six tasks succeeded and the dashboard export reconciled against Gold |
+| Aiven → Bronze → Silver → Gold | 20 tagged events matched before and after checkpoint restart |
+| CDC recovery | Five versions retained after checkpoint rebuild and a late update |
+
+### Batch execution times
+
+The following chart uses measured stage durations from the Free Edition batch snapshot. Stage durations exclude job startup and scheduling time.
+
+![Dashboard view of six Databricks stage durations](docs/workflow.png)
 
 ## Architecture
 
@@ -18,12 +41,14 @@ FactoryPulse is a manufacturing data engineering demo that moves production even
 flowchart LR
   subgraph Sources
     SQL[(SQL Server)] -->|CDC| DBZ[Debezium Connect]
-    SIM[Python event simulator] -->|factory events| K[(Kafka)]
+    SIM[Python simulator] --> K[(Local Kafka)]
     DBZ -->|order changes| K
+    TEST[Integration notebook] --> A[(Aiven Kafka)]
     JSONL[JSONL batch fixture] --> BR[Bronze raw]
   end
 
-  K -->|SASL_SSL / AvailableNow| BK[Bronze Kafka]
+  K -. reachable broker required .-> BK
+  A -->|SASL_SSL| BK[Bronze Kafka]
   BK --> ES[Silver events]
   BK --> OH[Silver order history]
   OH --> OV[Current orders view]
@@ -32,6 +57,15 @@ flowchart LR
   BR --> SE[Silver events]
   BR --> SQ[Silver quarantine]
   SE --> BG[Gold daily metrics]
+  BG --> EX[Verified snapshot]
+  SG --> EX
+  EX --> UI[Streamlit]
+  DEMO[Offline sample] --> UI
+  style BR fill:#ffdbc1,color:#522800
+  style BK fill:#ffdbc1,color:#522800
+  style UI fill:#087f80,color:#fff
+  style BG fill:#f9d96c,color:#302600
+  style SG fill:#f9d96c,color:#302600
 ```
 
 FactoryPulse contains two processing paths. The deterministic batch path validates a JSONL fixture and rebuilds Bronze, Silver, quarantine and Gold tables. The streaming path ingests Kafka into Bronze and processes factory events and order CDC into separate Silver tables. On Databricks Free Edition, scheduled `AvailableNow` runs process available data in bounded increments; this is not a continuous low-latency service.
@@ -41,20 +75,31 @@ FactoryPulse contains two processing paths. The deterministic batch path validat
 - Schema validation, malformed-record quarantine and deterministic daily production and quality metrics.
 - Idempotent CDC history with source-LSN ordering, duplicate replay handling, conflict detection and retained delete markers.
 - Kafka authentication with SASL_SSL, configurable SCRAM or PLAIN mechanisms, private CA certificates and hostname verification.
-- A six-task Databricks bundle for batch processing and a separate Kafka-to-Bronze integration job.
+- A six-task batch workflow, a Kafka-to-Gold integration job and a separate CDC recovery job.
 - Docker Compose services for SQL Server Developer Edition, Apache Kafka and Debezium Connect.
 
 The sample data is illustrative. It does not model live plant equipment, concurrent production activity or independently verified physical output.
 
 ## Quick start
 
+### Dashboard
+
+The offline demo includes 3,600 synthetic events across 30 days, four machines and three shifts. Choose **Databricks snapshot** to explore exported results. See [refresh instructions](docs/OPERATIONS.md). All times are UTC.
+
+```powershell
+./scripts/factorypulse.ps1 setup
+./scripts/factorypulse.ps1 dashboard
+```
+
+Open [the local dashboard](http://127.0.0.1:8501). The Windows helper defaults to drive D. On other platforms install the dashboard extra in an activated virtual environment and run `python -m streamlit run dashboard/app.py`.
+
 ### Python checks and event generation
 
 Python 3.10 or later is required. The commands below use the virtual environment directly, so PowerShell activation policy does not need to be changed.
 
 ```powershell
-py -3.10 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,dashboard]"
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe simulator/generate_events.py --count 20 --output events.jsonl
 ```
@@ -70,7 +115,7 @@ docker compose --env-file docker/.env -f docker/docker-compose.yml up -d
 docker compose --env-file docker/.env -f docker/docker-compose.yml ps
 ```
 
-Run the SQL scripts in order: `database/schema/01_database.sql`, `database/schema/02_tables.sql`, `database/seed/01_seed.sql` and `database/cdc/01_enable.sql`. SQL Server Agent must be running for CDC. Register the Debezium connector with `scripts/register_connector.py` after setting `SA_PASSWORD` in the process environment. The connector template uses local development networking and is not intended for public exposure.
+Run the SQL scripts in order: `database/schema/01_database.sql`, `database/schema/02_tables.sql`, `database/seed/01_seed.sql` and `database/cdc/01_enable.sql`. SQL Server Agent must be running for CDC. Register the Debezium connector with `scripts/register_connector.py` after setting `SA_PASSWORD` in the process environment. The registration script creates a dedicated CDC reader. The connector template uses local development networking and is not intended for public exposure.
 
 The simulator can publish events to the local broker with:
 
@@ -98,11 +143,11 @@ python -m build
 docker compose --env-file .env.example -f docker/docker-compose.yml config --quiet
 ```
 
-The optional SQL Server/Kafka integration test requires the local services, `sqlcmd`, Kafka Python dependencies and `FACTORYPULSE_INTEGRATION=1`. It changes the local test database and emits CDC records. A CI workflow is included under `.github/workflows`; a Gitea Actions runner must be enabled to execute it in Gitea.
+The optional SQL Server/Kafka integration test requires the local services, `sqlcmd`, Kafka Python dependencies and `FACTORYPULSE_INTEGRATION=1`. It changes the local test database and emits CDC records. GitHub and Gitea workflows run the offline suite on a configured runner.
 
 ## Limitations and security
 
-- The Free Edition Kafka test verifies bounded ingestion, not continuous streaming or checkpoint recovery after retention gaps.
+- The Free Edition Kafka test verifies bounded ingestion and clean restart. Retention gaps and abrupt cluster loss remain untested.
 - CDC tombstone records are skipped; deletes must be represented by Debezium delete envelopes. See the [CDC recovery guide](docs/CDC_GUIDE.md) before upgrading an existing Silver writer.
 - The Azure Bicep template is included for review but was not deployed. Production deployment needs approved resources, networking, credentials, permissions, alerting and recovery procedures.
 - Compose services bind to loopback and use plaintext Kafka for local development. Do not expose them to the internet.
@@ -111,13 +156,14 @@ The optional SQL Server/Kafka integration test requires the local services, `sql
 ## Project layout
 
 ```text
+dashboard/              Streamlit views, filters and analytics
 src/factorypulse/       Event validation, CDC ordering, pipeline and Kafka security helpers
 databricks/             Batch, streaming and integration notebooks
 databricks/jobs/        Databricks bundle job definitions
 database/               SQL Server schema, seed data, CDC setup and verification queries
 docker/                 SQL Server, Kafka and Debezium Compose configuration
 simulator/              Synthetic factory event generator and Kafka consumer
-sample_data/             Deterministic JSONL batch fixture
+sample_data/            Deterministic JSONL batch fixture
 tests/                  Unit, regression and opt-in infrastructure tests
 docs/                   Architecture, setup, data model, testing and recovery guides
 azure/storage/          Azure storage infrastructure template
@@ -132,3 +178,5 @@ azure/storage/          Azure storage infrastructure template
 - [Databricks deployment and streaming](docs/DATABRICKS_GUIDE.md)
 - [CDC ordering and recovery](docs/CDC_GUIDE.md)
 - [Azure deployment notes](docs/AZURE_DEPLOYMENT.md)
+
+[All rights reserved](LICENSE).

@@ -11,3 +11,11 @@ build/
 dist/
 *.egg-info/
 .databricks/
+snapshots/
+*.pem
+*.key
+*.pfx
+.env.*
+!.env.example
+.streamlit/secrets.toml
+/events.jsonl

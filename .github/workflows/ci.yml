@@ -7,10 +7,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
-      - run: python -m pip install -e '.[dev]'
-      - run: ruff check src simulator scripts tests
-      - run: ruff format --check src simulator scripts tests databricks
+          python-version: '3.13'
+      - run: python -m pip install -e '.[dev,dashboard]'
+      - run: ruff check src simulator scripts tests dashboard
+      - run: ruff format --check src simulator scripts tests dashboard databricks
       - run: python -m pytest -q
       - run: python -m build
       - run: python -m json.tool docker/debezium/connector.template.json > /dev/null

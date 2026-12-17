@@ -9,3 +9,17 @@ Gold daily units sum `quantity` for `production_completed` events, also grouped 
 `gold_order_state_events` takes the latest creation, production start, completion or cancellation event for each order and maps it to planned, running, completed or cancelled. Orders with simultaneous lifecycle timestamps are excluded because ordering is ambiguous. `gold_order_counts` counts those inferred states; sum its rows for the total. These are event-derived estimates and can differ from the SQL Server CDC current state if events are missing or sources disagree.
 
 Downtime intervals are calculated only for a stop or failure immediately followed by a start for the same machine. The duration is the difference in seconds between those timestamps. Open intervals, consecutive stop/failure records, and machines with simultaneous status events are excluded because their duration or ordering is ambiguous. Intervals can cross dates and are not apportioned to daily buckets. The simulator does not ensure state transitions are realistic, so these metrics are illustrative.
+## SQL Server relationships
+
+```mermaid
+erDiagram
+  ProductionLines ||--o{ Machines : contains
+  ProductionLines ||--o{ ProductionOrders : schedules
+  Products ||--o{ ProductionOrders : specifies
+  ProductionOrders ||--o{ ProductionEvents : produces
+  Machines ||--o{ ProductionEvents : records
+  FactoryShifts ||--o{ ProductionEvents : covers
+  Machines ||--o{ MachineStatusHistory : reports
+  ProductionOrders ||--o{ QualityMeasurements : receives
+  Machines ||--o{ QualityMeasurements : measures
+```
