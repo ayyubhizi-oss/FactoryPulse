@@ -1,0 +1,19 @@
+bundle:
+  name: factorypulse
+include:
+  - databricks/jobs/*.yml
+targets:
+  dev:
+    mode: development
+    default: true
+  free:
+    mode: development
+    variables:
+      catalog: workspace
+      schema: factorypulse_free_test
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      schema: factorypulse_prod

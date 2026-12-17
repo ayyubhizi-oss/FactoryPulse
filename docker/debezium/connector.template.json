@@ -1,0 +1,18 @@
+{
+  "name": "factorypulse-sqlserver",
+  "config": {
+    "connector.class": "io.debezium.connector.sqlserver.SqlServerConnector",
+    "database.hostname": "sqlserver",
+    "database.port": "1433",
+    "database.user": "sa",
+    "database.password": "${SQLSERVER_PASSWORD}",
+    "database.names": "FactoryPulse",
+    "database.encrypt": "false",
+    "topic.prefix": "factorypulse",
+    "table.include.list": "dbo.ProductionOrders",
+    "schema.history.internal.kafka.bootstrap.servers": "kafka:29092",
+    "schema.history.internal.kafka.topic": "factorypulse.schema_history",
+    "snapshot.mode": "initial",
+    "include.schema.changes": "false"
+  }
+}

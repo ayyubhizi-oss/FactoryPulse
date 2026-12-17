@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "factorypulse"
+version = "0.1.3"
+description = "Educational manufacturing data engineering platform"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+kafka = ["kafka-python-ng>=2.2,<3"]
+dev = ["duckdb>=1.4,<2", "pytest>=8,<9", "ruff>=0.9,<1", "build>=1,<2", "kafka-python-ng>=2.2,<3"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+markers = ["integration: requires external infrastructure"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
